@@ -58,7 +58,7 @@ type Snapshot struct {
 	Hostname       string `json:"hostname"`
 	Platform       string `json:"platform"`
 	Arch           string `json:"arch"`
-	CPU          struct {
+	CPU            struct {
 		LogicalCores int `json:"logical_cores"`
 	} `json:"cpu"`
 	Memory struct {
