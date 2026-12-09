@@ -47,6 +47,9 @@ type Record struct {
 	Message     string   `json:"message,omitempty"`
 	Managed     bool     `json:"managed"`
 	Services    []string `json:"services,omitempty"`
+
+	// 仅保存能力标识，绝不在安装记录中保存初始化凭据。
+	InstallResultAvailable bool `json:"install_result_available,omitempty"`
 }
 
 type Status struct {

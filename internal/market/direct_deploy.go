@@ -171,7 +171,8 @@ func (s *Service) startDirectDeploy(ctx context.Context, req Request, name strin
 		return Record{}, ErrDenied
 	}
 	rec := Record{Ref: req.Ref, OperationID: req.OperationID, Mode: directDeployMode, Digest: req.Digest, Action: name,
-		Result: "running", Managed: true, Services: m.Verification.Services}
+		Result: "running", Managed: true, Services: m.Verification.Services,
+		InstallResultAvailable: name != "uninstall" && resultScriptDeclared(info, files)}
 	if err := s.save(rec); err != nil {
 		return Record{}, errors.New("无法保存 Deploy 应用操作记录")
 	}
