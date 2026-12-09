@@ -372,7 +372,7 @@ func (s *Service) Start(ctx context.Context, controller, name string, req Reques
 		}
 		req.Digest = old.Digest
 	} else if name == "install" && old.Managed {
-		if old.Digest != req.Digest {
+		if old.Digest != req.Digest && !retryFailedDirectInstall(old) {
 			return Record{}, errors.New("应用已安装；请使用更新操作")
 		}
 	}

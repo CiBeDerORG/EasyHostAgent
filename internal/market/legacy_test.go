@@ -540,3 +540,94 @@ func TestUnlistedLegacyDeployAppCanBeLinkedWithoutPerAppGrant(t *testing.T) {
 		t.Fatalf("新应用无法自动关联: %+v %v", rec, err)
 	}
 }
+
+func TestFailedDirectInstallCanRetryNewBundle(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		result    string
+		project   string
+		complete  bool
+		same      bool
+		wantError bool
+	}{
+		{name: "failed-no-container", result: "failed", complete: true},
+		{name: "failed-owned-container", result: "failed", project: "owned", complete: true},
+		{name: "failed-same-bundle", result: "failed", project: "owned", complete: true, same: true},
+		{name: "failed-external-container", result: "failed", project: "external", complete: true, wantError: true},
+		{name: "failed-incomplete-scan", result: "failed", complete: false, wantError: true},
+		{name: "succeeded-new-bundle", result: "succeeded", complete: true, wantError: true},
+		{name: "unknown-new-bundle", result: "unknown", complete: true, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			base := t.TempDir()
+			root := filepath.Join(base, "software")
+			data := filepath.Join(base, "data")
+			if err := os.MkdirAll(data, 0700); err != nil {
+				t.Fatal(err)
+			}
+			cache, err := bundles.New(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := Ref{Source: testSource, App: "retry-demo"}
+			oldDigest := legacyBundle(t, cache, ref.App, 2)
+			digest := legacyBundle(t, cache, ref.App)
+			if tc.same {
+				digest = oldDigest
+			}
+			work := filepath.Join(root, ref.App, "deploy")
+			snap := dockerengine.GroupedInventory{Complete: tc.complete}
+			if tc.project != "" {
+				projectWork := work
+				if tc.project == "external" {
+					projectWork = filepath.Join(root, "foreign", "deploy")
+				}
+				snap.Resources = []dockerengine.Resource{{
+					ComposeProject: ref.App, Status: "stopped",
+					Containers: []dockerengine.Container{{Labels: map[string]string{
+						"com.docker.compose.project":              ref.App,
+						"com.docker.compose.service":              "api",
+						"com.docker.compose.project.working_dir":  projectWork,
+						"com.docker.compose.project.config_files": filepath.Join(projectWork, "docker-compose.yaml"),
+					}}},
+				}}
+			}
+			agent, err := New(ctx, config.Config{SoftwareRoot: root, DataDir: data, Platform: "linux"}, "", cache,
+				func(context.Context) (dockerengine.GroupedInventory, error) { return snap, nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 模拟脚本失败后的持久记录与用户数据，不通过删除记录来解除冲突。
+			if err := agent.save(Record{Ref: ref, Digest: oldDigest, Managed: true, Mode: directDeployMode, Action: "install", Result: tc.result}); err != nil {
+				t.Fatal(err)
+			}
+			keep := filepath.Join(root, ref.App, "data", "keep")
+			if err := os.MkdirAll(filepath.Dir(keep), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(keep, []byte("preserve"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			rec, err := agent.Start(ctx, testController, "install", Request{Ref: ref, Digest: digest}, func() bool { return true })
+			if tc.wantError {
+				if err == nil {
+					agent.jobs.Wait()
+					t.Fatal("不安全的安装重试被允许")
+				}
+			} else {
+				if err != nil || rec.Digest != digest || rec.Result != "running" {
+					t.Fatalf("失败安装不能重新执行：%+v %v", rec, err)
+				}
+				agent.jobs.Wait()
+				rec, err = agent.read(ref.App)
+				if err != nil || rec.Result != "succeeded" || rec.Digest != digest || !rec.Managed {
+					t.Fatalf("重试结果异常：%+v %v", rec, err)
+				}
+			}
+			if contents, err := os.ReadFile(keep); err != nil || string(contents) != "preserve" {
+				t.Fatalf("重试不得删除用户数据：%v", err)
+			}
+		})
+	}
+}

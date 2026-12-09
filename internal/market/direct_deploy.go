@@ -118,6 +118,11 @@ func materializeDeploy(softwareRoot, platform string, info bundles.CandidateInfo
 	return nil
 }
 
+// 失败的首次标准部署记录仍保留受管身份，用于识别可能残留的本应用容器。
+func retryFailedDirectInstall(old Record) bool {
+	return old.Managed && old.Mode == directDeployMode && old.Action == "install" && old.Result == "failed"
+}
+
 // startDirectDeploy 只在 Service 持锁且通过控制端配对校验后调用。
 func (s *Service) startDirectDeploy(ctx context.Context, req Request, name string, old Record,
 	m manifest, info bundles.CandidateInfo, files map[string][]byte, authorized func() bool) (Record, error) {
@@ -145,7 +150,7 @@ func (s *Service) startDirectDeploy(ctx context.Context, req Request, name strin
 	if name == "update" && !found || name == "uninstall" && !found {
 		return Record{}, errors.New("原部署的 Docker 项目不存在，无法安全更新或卸载")
 	}
-	if name == "install" && found {
+	if name == "install" && found && !retryFailedDirectInstall(old) {
 		if old.Managed && old.Digest == req.Digest {
 			return old, nil
 		}
