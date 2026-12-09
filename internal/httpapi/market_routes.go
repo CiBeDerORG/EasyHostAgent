@@ -23,6 +23,28 @@ func registerMarket(mux *http.ServeMux, agentID string, store *pairing.Store, ap
 		decode := func(v any) bool { return d.Decode(v) == nil && d.Decode(&struct{}{}) == io.EOF }
 		controller := r.Header.Get("X-EHA-Controller-ID")
 		name := r.PathValue("action")
+		if name == "install_result" {
+			// 初始化凭据只从单应用的私密查询返回，不进入普通任务状态。
+			w.Header().Set("Cache-Control", "no-store")
+			var req market.Ref
+			if !decode(&req) {
+				sendError(w, 400, "invalid_request", "应用标识无效")
+				return
+			}
+			token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			authorized := func() bool { return store.Authorized(controller, agentID, token) }
+			result, err := apps.QueryInstallResult(r.Context(), controller, req, authorized)
+			if err != nil {
+				status, code := marketActionError(err)
+				if errors.Is(err, market.ErrInstallResultUnsupported) {
+					status, code = http.StatusNotFound, "app_action"
+				}
+				sendError(w, status, code, err.Error())
+				return
+			}
+			sendJSON(w, result)
+			return
+		}
 		if name == "status" {
 			var req struct {
 				Apps           []market.Ref `json:"apps"`
