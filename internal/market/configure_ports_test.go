@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CiBeDerORG/EasyHostAgent/internal/bundles"
 	"github.com/CiBeDerORG/EasyHostAgent/internal/dockerengine"
 )
 
@@ -104,5 +105,31 @@ func TestConfigurePortsRollbackRestoresConfigAndRecord(t *testing.T) {
 				t.Fatalf("保存失败：%q %+v", got, saved)
 			}
 		})
+	}
+}
+
+func TestPortConfigRequiresOptInFieldAndFixedEntry(t *testing.T) {
+	path := "demo/deploy/reconfigure-ports.sh"
+	info := bundles.CandidateInfo{ApplicationID: "demo", Files: []bundles.CandidateFile{
+		{Source: path, Destination: path, Mode: "0755"},
+	}}
+	files := map[string][]byte{path: []byte("#!/bin/bash\n")}
+	m := manifest{Version: 2}
+	if portConfigDeclared(m, info, files) {
+		t.Fatal("预置脚本不能自动开启未声明的端口配置能力")
+	}
+	m.Config = []field{{Key: "EXTRA_PORTS", Type: "port_ranges", Target: "env"}}
+	if !portConfigDeclared(m, info, files) {
+		t.Fatal("声明字段与固定入口同时存在时应该启用")
+	}
+	no := false
+	m.Config[0].Editable = &no
+	if portConfigDeclared(m, info, files) {
+		t.Fatal("只读字段不能启用编辑能力")
+	}
+	m.Config[0].Editable = nil
+	info.Files[0].Mode = "0644"
+	if portConfigDeclared(m, info, files) {
+		t.Fatal("非可执行入口不能启用编辑能力")
 	}
 }
