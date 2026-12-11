@@ -270,7 +270,7 @@ func (s *Service) forceUpdateLegacy(ctx context.Context, controller string, req 
 	}
 	rec := Record{Ref: req.Ref, Mode: legacyDeployMode, Digest: req.Digest,
 		Action: "update", Result: "running", Managed: true, Services: m.Verification.Services,
-		PortConfigAvailable: portConfigDeclared(info, files)}
+		PortConfigAvailable: portConfigDeclared(m, info, files)}
 	if err := s.save(rec); err != nil {
 		return Record{}, errors.New("强制更新记录保存失败，尚未执行更新脚本")
 	}

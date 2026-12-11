@@ -52,7 +52,20 @@ type portConfigState struct {
 	snapshot dockerengine.GroupedInventory
 }
 
-func portConfigDeclared(info bundles.CandidateInfo, files map[string][]byte) bool {
+func portConfigDeclared(m manifest, info bundles.CandidateInfo, files map[string][]byte) bool {
+	if m.Version != 2 {
+		return false
+	}
+	hasEditableRange := false
+	for _, f := range m.Config {
+		if editablePortRange(f) {
+			hasEditableRange = true
+			break
+		}
+	}
+	if !hasEditableRange {
+		return false
+	}
 	path := info.ApplicationID + "/" + reconfigurePortsScript
 	for _, f := range info.Files {
 		if f.Source == path && f.Destination == path && f.Mode == "0755" && len(files[path]) > 0 {
@@ -82,11 +95,11 @@ func (s *Service) loadPortConfig(ctx context.Context, ref Ref) (portConfigState,
 		return state, errors.New("当前安装不支持端口编辑，请先更新应用")
 	}
 	info, files, err := s.cache.ReadCandidate(rec.Digest)
-	if err != nil || info.SourceID != ref.Source || info.ApplicationID != ref.App || !portConfigDeclared(info, files) {
+	if err != nil || info.SourceID != ref.Source || info.ApplicationID != ref.App {
 		return state, errors.New("无法验证已安装的端口配置能力")
 	}
 	m, err := loadManifest(info, files)
-	if err != nil || m.Version != 2 || !deployLayout(m) {
+	if err != nil || m.Version != 2 || !deployLayout(m) || !portConfigDeclared(m, info, files) {
 		return state, errors.New("应用配置契约无效")
 	}
 	if err := s.verifyResultFiles(info, files); err != nil {

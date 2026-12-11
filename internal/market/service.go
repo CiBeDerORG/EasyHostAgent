@@ -450,7 +450,7 @@ func (s *Service) Start(ctx context.Context, controller, name string, req Reques
 		}
 		rec := Record{Ref: req.Ref, OperationID: req.OperationID, Digest: req.Digest, Action: name,
 			Result: "running", Managed: true, Mode: legacyDeployMode,
-			Services: m.Verification.Services, PortConfigAvailable: name != "uninstall" && portConfigDeclared(info, files)}
+			Services: m.Verification.Services, PortConfigAvailable: name != "uninstall" && portConfigDeclared(m, info, files)}
 		if err := s.save(rec); err != nil {
 			return Record{}, errors.New("无法保存原有 Deploy 应用操作记录")
 		}
