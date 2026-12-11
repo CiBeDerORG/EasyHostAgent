@@ -50,6 +50,7 @@ type portConfigState struct {
 	values   map[string]string
 	response PortConfig
 	snapshot dockerengine.GroupedInventory
+	portDefinition []byte
 }
 
 func portConfigDeclared(m manifest, info bundles.CandidateInfo, files map[string][]byte) bool {
@@ -164,7 +165,8 @@ func (s *Service) loadPortConfig(ctx context.Context, ref Ref) (portConfigState,
 	}
 	digest := sha256.Sum256(append([]byte(rec.Digest+"\n"), raw...))
 	return portConfigState{record: rec, manifest: m, path: path, raw: raw, env: env, values: values,
-		response: PortConfig{Revision: hex.EncodeToString(digest[:]), Config: fields}, snapshot: snap}, nil
+		response: PortConfig{Revision: hex.EncodeToString(digest[:]), Config: fields}, snapshot: snap,
+		portDefinition: files[ref.App+"/deploy/docker-port-mapping.env"]}, nil
 }
 
 func (s *Service) QueryPortConfig(ctx context.Context, controller string, ref Ref, authorized func() bool) (PortConfig, error) {
@@ -235,6 +237,9 @@ func updatePortConfig(state portConfigState, input map[string]string) ([]byte, e
 		return nil, err
 	}
 	if err := validateOtherDockerPorts(state.record.App, state.snapshot, ports); err != nil {
+		return nil, err
+	}
+	if err := preflightPublishedPorts(state.manifest, state.portDefinition, state.snapshot, state.values); err != nil {
 		return nil, err
 	}
 	lines := append([]string(nil), state.env.lines...)

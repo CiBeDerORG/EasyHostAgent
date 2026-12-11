@@ -261,7 +261,7 @@ func (s *Service) forceUpdateLegacy(ctx context.Context, controller string, req 
 		if err := materializeDeploy(root, s.platform, info, files); err != nil {
 			return Record{}, err
 		}
-		if _, err := prepareManifestConfig(root, s.platform, m, nil, true); err != nil {
+		if _, err := prepareManifestConfig(root, s.platform, m, nil, true, portPreflightValidator(m, files, snap)); err != nil {
 			return Record{}, err
 		}
 	}

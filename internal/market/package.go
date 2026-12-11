@@ -380,14 +380,14 @@ func prepareConfig(root, platform string, fields []field, input map[string]strin
 	return prepareConfigAt(root, dir, "", platform, fields, input, update)
 }
 
-func prepareManifestConfig(root, platform string, m manifest, input map[string]string, write bool) (map[string]string, error) {
+func prepareManifestConfig(root, platform string, m manifest, input map[string]string, write bool, validators ...func(map[string]string) error) (map[string]string, error) {
 	if m.Version != 2 {
 		return prepareConfig(root, platform, m.Config, input, write)
 	}
 	if !appID.MatchString(m.ID) {
 		return nil, errors.New("应用 ID 无效")
 	}
-	return prepareConfigAt(root, filepath.Join(root, m.ID, "config"), filepath.Join(root, "deploy"), platform, m.Config, input, write, m.validatePortRangeValues)
+	return prepareConfigAt(root, filepath.Join(root, m.ID, "config"), filepath.Join(root, "deploy"), platform, m.Config, input, write, append([]func(map[string]string) error{m.validatePortRangeValues}, validators...)...)
 }
 
 func prepareConfigAt(root, dir, legacyDir, platform string, fields []field, input map[string]string, update bool, validators ...func(map[string]string) error) (map[string]string, error) {

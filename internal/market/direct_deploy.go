@@ -167,7 +167,7 @@ func (s *Service) startDirectDeploy(ctx context.Context, req Request, name strin
 	}
 	var values map[string]string
 	if name == "install" || (name == "update" && m.Version == 2) {
-		values, err = prepareManifestConfig(softwareRoot, s.platform, m, req.Config, true)
+		values, err = prepareManifestConfig(softwareRoot, s.platform, m, req.Config, true, portPreflightValidator(m, files, snap))
 		if err != nil {
 			return Record{}, err
 		}
