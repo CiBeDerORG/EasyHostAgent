@@ -27,7 +27,11 @@ func TestEditPortConfigPreservesOtherFieldsAndRejectsConflicts(t *testing.T) {
 		env:    env,
 		values: map[string]string{"EXTRA_PORTS": "18000-18002", "WEB_PORT": "3080", "WORK_DIR": "/workspace"},
 	}
+	state.manifest.ID = "demo"
+	state.portDefinition = []byte("PORT_MAPPING_CONFIG_KEY=EXTRA_PORTS\nPORT_MAPPING_BIND_ADDRESS_KEY=BIND_IP\n")
+	state.values["BIND_IP"] = "127.0.0.1"
 	state.manifest.Config = []field{
+		{Key: "BIND_IP", Type: "ipv4", Target: "env"},
 		{Key: "EXTRA_PORTS", Type: "port_ranges", Target: "env"},
 		{Key: "WEB_PORT", Type: "port", Target: "env"},
 		{Key: "WORK_DIR", Type: "string", Target: "env"},
@@ -38,6 +42,13 @@ func TestEditPortConfigPreservesOtherFieldsAndRejectsConflicts(t *testing.T) {
 		ContainerPort int    `yaml:"container_port"`
 	}{Protocol: "tcp", HostPortKey: "WEB_PORT", ContainerPort: 3080})
 	state.snapshot.Resources = []dockerengine.Resource{
+		{ComposeProject: "demo", Containers: []dockerengine.Container{
+			{State: "running", Ports: []dockerengine.Port{
+				{IP: "127.0.0.1", PublicPort: 18010, Type: "tcp"},
+				{IP: "127.0.0.1", PublicPort: 18011, Type: "tcp"},
+				{IP: "127.0.0.1", PublicPort: 18012, Type: "tcp"},
+			}},
+		}},
 		{ComposeProject: "other", Containers: []dockerengine.Container{
 			{State: "running", Ports: []dockerengine.Port{{PublicPort: 18005, Type: "tcp"}}},
 		}},

@@ -42,14 +42,14 @@ type PortConfig struct {
 }
 
 type portConfigState struct {
-	record   Record
-	manifest manifest
-	path     string
-	raw      []byte
-	env      *configFile
-	values   map[string]string
-	response PortConfig
-	snapshot dockerengine.GroupedInventory
+	record         Record
+	manifest       manifest
+	path           string
+	raw            []byte
+	env            *configFile
+	values         map[string]string
+	response       PortConfig
+	snapshot       dockerengine.GroupedInventory
 	portDefinition []byte
 }
 
