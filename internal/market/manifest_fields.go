@@ -84,7 +84,7 @@ func resolveManifestFields(m *manifest, files map[string][]byte) error {
 				_, validDefault = attrs["default"].(int)
 			case "boolean":
 				_, validDefault = attrs["default"].(bool)
-			case "string", "ipv4", "secret":
+			case "string", "ipv4", "secret", "port_ranges":
 				_, validDefault = attrs["default"].(string)
 			}
 			if !validDefault {

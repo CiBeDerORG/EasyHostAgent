@@ -105,7 +105,7 @@ func materializeDeploy(softwareRoot, platform string, info bundles.CandidateInfo
 			}
 			// 部署脚本用到的版本清单、版本读取器和配置读取器随包更新。
 			if name, shared := strings.CutPrefix(destination, "deploy/lib/"); shared &&
-				!slices.Contains([]string{"versions.env", "versions.sh", "app-config.sh"}, name) {
+				!slices.Contains([]string{"versions.env", "versions.sh", "app-config.sh", "docker-port-mapping.sh"}, name) {
 				continue
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
