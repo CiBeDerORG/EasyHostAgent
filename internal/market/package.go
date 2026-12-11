@@ -61,7 +61,7 @@ type manifest struct {
 		HostPortKey   string `yaml:"host_port_key"`
 		ContainerPort int    `yaml:"container_port"`
 	}
-	Verification  struct {
+	Verification struct {
 		Services []string `yaml:"required_services"`
 	}
 	Data struct {
