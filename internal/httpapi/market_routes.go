@@ -45,6 +45,35 @@ func registerMarket(mux *http.ServeMux, agentID string, store *pairing.Store, ap
 			sendJSON(w, result)
 			return
 		}
+		if name == "port_config" || name == "configure_ports" {
+			w.Header().Set("Cache-Control", "no-store")
+			token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			authorized := func() bool { return store.Authorized(controller, agentID, token) }
+			var result any
+			var err error
+			if name == "port_config" {
+				var req market.Ref
+				if !decode(&req) {
+					sendError(w, 400, "invalid_request", "应用标识无效")
+					return
+				}
+				result, err = apps.QueryPortConfig(r.Context(), controller, req, authorized)
+			} else {
+				var req market.PortConfigRequest
+				if !decode(&req) {
+					sendError(w, 400, "invalid_request", "端口配置参数无效")
+					return
+				}
+				result, err = apps.ConfigurePorts(r.Context(), controller, req, authorized)
+			}
+			if err != nil {
+				status, code := marketActionError(err)
+				sendError(w, status, code, err.Error())
+				return
+			}
+			sendJSON(w, result)
+			return
+		}
 		if name == "status" {
 			var req struct {
 				Apps           []market.Ref `json:"apps"`

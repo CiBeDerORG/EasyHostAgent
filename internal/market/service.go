@@ -50,6 +50,7 @@ type Record struct {
 
 	// 仅保存能力标识，绝不在安装记录中保存初始化凭据。
 	InstallResultAvailable bool `json:"install_result_available,omitempty"`
+	PortConfigAvailable    bool `json:"port_config_available,omitempty"`
 }
 
 type Status struct {
@@ -449,7 +450,7 @@ func (s *Service) Start(ctx context.Context, controller, name string, req Reques
 		}
 		rec := Record{Ref: req.Ref, OperationID: req.OperationID, Digest: req.Digest, Action: name,
 			Result: "running", Managed: true, Mode: legacyDeployMode,
-			Services: m.Verification.Services}
+			Services: m.Verification.Services, PortConfigAvailable: name != "uninstall" && portConfigDeclared(info, files)}
 		if err := s.save(rec); err != nil {
 			return Record{}, errors.New("无法保存原有 Deploy 应用操作记录")
 		}
