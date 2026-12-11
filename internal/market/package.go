@@ -56,7 +56,12 @@ type manifest struct {
 	Compatibility struct{ Platforms, Architectures []string }
 	Actions       map[string]action
 	Config        []field
-	Verification  struct {
+	Ports         []struct {
+		Protocol      string
+		HostPortKey   string `yaml:"host_port_key"`
+		ContainerPort int    `yaml:"container_port"`
+	}
+	Verification struct {
 		Services []string `yaml:"required_services"`
 	}
 	Data struct {
@@ -127,6 +132,9 @@ func (f field) validate(v string) error {
 		valid = v == "true" || v == "false"
 	case "ipv4":
 		valid = net.ParseIP(v).To4() != nil
+	case "port_ranges":
+		_, err := parsePortRanges(v)
+		valid = err == nil && (f.MinLength == nil || len(v) >= *f.MinLength) && (f.MaxLength == nil || len(v) <= *f.MaxLength)
 	case "string", "secret":
 		n := utf8.RuneCountInString(v)
 		valid = valid && (f.MinLength == nil || n >= *f.MinLength) && (f.MaxLength == nil || n <= *f.MaxLength)
@@ -372,17 +380,17 @@ func prepareConfig(root, platform string, fields []field, input map[string]strin
 	return prepareConfigAt(root, dir, "", platform, fields, input, update)
 }
 
-func prepareManifestConfig(root, platform string, m manifest, input map[string]string, write bool) (map[string]string, error) {
+func prepareManifestConfig(root, platform string, m manifest, input map[string]string, write bool, validators ...func(map[string]string) error) (map[string]string, error) {
 	if m.Version != 2 {
 		return prepareConfig(root, platform, m.Config, input, write)
 	}
 	if !appID.MatchString(m.ID) {
 		return nil, errors.New("应用 ID 无效")
 	}
-	return prepareConfigAt(root, filepath.Join(root, m.ID, "config"), filepath.Join(root, "deploy"), platform, m.Config, input, write)
+	return prepareConfigAt(root, filepath.Join(root, m.ID, "config"), filepath.Join(root, "deploy"), platform, m.Config, input, write, append([]func(map[string]string) error{m.validatePortRangeValues}, validators...)...)
 }
 
-func prepareConfigAt(root, dir, legacyDir, platform string, fields []field, input map[string]string, update bool) (map[string]string, error) {
+func prepareConfigAt(root, dir, legacyDir, platform string, fields []field, input map[string]string, update bool, validators ...func(map[string]string) error) (map[string]string, error) {
 	if err := trustedManagedDir(dir, root, platform); err != nil {
 		return nil, err
 	}
@@ -473,6 +481,11 @@ func prepareConfigAt(root, dir, legacyDir, platform string, fields []field, inpu
 		}
 	}
 	if update {
+		for _, validate := range validators {
+			if err := validate(values); err != nil {
+				return nil, err
+			}
+		}
 		for _, target := range []string{"env", "secrets"} {
 			if err := writeFile(filepath.Join(dir, "."+target), []byte(strings.Join(configs[target].lines, "\n")+"\n"), 0600); err != nil {
 				return nil, err
