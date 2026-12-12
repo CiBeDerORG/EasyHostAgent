@@ -77,6 +77,13 @@ func TestNativeUpdateRejectsUnsafeScript(t *testing.T) {
 
 func TestNativeUpdateQueuesDetachedSystemdJob(t *testing.T) {
 	root, runner, result, marker := nativeUpdateFixture(t)
+	systemctlLog := filepath.Join(filepath.Dir(runner), "systemctl.log")
+	systemctl := filepath.Join(filepath.Dir(runner), "systemctl")
+	systemctlBody := "#!/bin/sh\\nprintf '%s\\\\n' \\"$*\\" >> '" + systemctlLog + "'\\n"
+	if err := os.WriteFile(systemctl, []byte(systemctlBody), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Dir(systemctl)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for _, tc := range []struct {
 		action string
 		script string
@@ -84,6 +91,9 @@ func TestNativeUpdateQueuesDetachedSystemdJob(t *testing.T) {
 		{"update", "update.sh"},
 		{"force-update", "install.sh"},
 	} {
+		if err := os.Remove(result); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
 		if err := queueNativeUpdate(context.Background(), root, "linux", tc.action, runner, marker, uint32(os.Geteuid())); err != nil {
 			t.Fatalf("%s 调度失败: %v", tc.action, err)
 		}
@@ -104,6 +114,15 @@ func TestNativeUpdateQueuesDetachedSystemdJob(t *testing.T) {
 		if strings.Contains(out, "uninstall") {
 			t.Fatal("原生 Agent 不允许远程卸载")
 		}
+	}
+	stopped, err := os.ReadFile(systemctlLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(stopped), "stop easyhostagent-self-update.timer") ||
+		!strings.Contains(string(stopped), "stop easyhostagent-self-update.service") ||
+		!strings.Contains(string(stopped), "reset-failed") {
+		t.Fatalf("强制更新未取消旧 systemd 更新任务：%s", stopped)
 	}
 }
 
@@ -175,6 +194,7 @@ func TestMacNativeUpdateUsesStableDetachedLaunchdJob(t *testing.T) {
 	runner := filepath.Join(t.TempDir(), "launchctl")
 	body := "#!/bin/sh\n" +
 		"if [ \"$1\" = print ]; then if [ -f '" + active + "' ]; then echo 'state = running'; exit 0; else exit 113; fi; fi\n" +
+		"if [ \"$1\" = remove ]; then rm -f '" + active + "'; exit 0; fi\n" +
 		"if [ \"$1\" = submit ]; then touch '" + active + "'; printf '%s\\n' \"$@\" > '" + result + "'; exit 0; fi\n" +
 		"exit 2\n"
 	if err := os.WriteFile(runner, []byte(body), 0700); err != nil {
@@ -196,7 +216,7 @@ func TestMacNativeUpdateUsesStableDetachedLaunchdJob(t *testing.T) {
 			t.Fatalf("macOS 固定更新任务缺少 %q: %s", expected, data)
 		}
 	}
-	// 同一固定标签已经存在时，后续触发直接合并，不再提交第二个任务。
+	// 强制更新替换旧 launchd 任务；随后普通更新合并当前新任务。
 	if err := queueMacNativeUpdate(context.Background(), root, "force-update", runner, uint32(os.Geteuid())); err != nil {
 		t.Fatal(err)
 	}
@@ -204,8 +224,15 @@ func TestMacNativeUpdateUsesStableDetachedLaunchdJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(again) != string(data) {
-		t.Fatalf("已有更新任务时不应再次提交：before=%s after=%s", data, again)
+	if !strings.Contains(string(again), "force-update") || string(again) == string(data) {
+		t.Fatalf("强制更新必须替换旧 launchd 任务：before=%s after=%s", data, again)
+	}
+	if err := queueMacNativeUpdate(context.Background(), root, "update", runner, uint32(os.Geteuid())); err != nil {
+		t.Fatal(err)
+	}
+	merged, err := os.ReadFile(result)
+	if err != nil || string(merged) != string(again) {
+		t.Fatalf("普通更新应合并已排队的强制更新：%s %v", merged, err)
 	}
 	if err := queueMacNativeUpdate(context.Background(), root, "uninstall", runner, uint32(os.Geteuid())); !errors.Is(err, ErrNativeUpdateUnavailable) {
 		t.Fatalf("unexpected uninstall acceptance: %v", err)

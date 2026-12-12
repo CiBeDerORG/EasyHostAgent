@@ -87,6 +87,37 @@ func validateNativePath(path string, directory bool, root, platform string, owne
 	return inspectNativeUpdatePath(path, directory, root, platform, owner, false)
 }
 
+// stopNativeUpdateUnits synchronously stops the delayed timer and running update
+// service. When it returns, the previous systemd cgroup and its installer lock are gone.
+func stopNativeUpdateUnits(ctx context.Context) error {
+	systemctl, err := exec.LookPath("systemctl")
+	if err != nil || !filepath.IsAbs(systemctl) {
+		return fmt.Errorf("%w: systemctl 不可用，无法安全替换旧更新任务", ErrNativeUpdateUnavailable)
+	}
+	run := func(args ...string) error {
+		commandCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(commandCtx, systemctl, args...)
+		cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root"}
+		output, runErr := cmd.CombinedOutput()
+		if runErr != nil {
+			return fmt.Errorf("%v: %s", runErr, strings.TrimSpace(string(output)))
+		}
+		return nil
+	}
+	for _, unit := range []string{"easyhostagent-self-update.timer", "easyhostagent-self-update.service"} {
+		if err := run("stop", unit); err != nil {
+			// Some systemd versions return non-zero for an already inactive transient
+			// unit. Ignore that only when is-active confirms it is no longer active.
+			if activeErr := run("is-active", "--quiet", unit); activeErr == nil {
+				return fmt.Errorf("%w: 无法停止旧更新任务 %s: %v", ErrNativeUpdateUnavailable, unit, err)
+			}
+		}
+	}
+	_ = run("reset-failed", "easyhostagent-self-update.timer", "easyhostagent-self-update.service")
+	return nil
+}
+
 func queueNativeUpdate(ctx context.Context, root, platform, action, runner, marker string, owner uint32) error {
 	if action != "update" && action != "force-update" ||
 		!filepath.IsAbs(root) || root == "/" || filepath.Clean(root) != root {
@@ -119,6 +150,14 @@ func queueNativeUpdate(ctx context.Context, root, platform, action, runner, mark
 	}
 	for _, path := range scripts {
 		if err := validateNativePath(path, false, root, platform, owner); err != nil {
+			return err
+		}
+	}
+	// 强制更新优先级最高：先停止旧的延迟 timer 和运行中的 self-update
+	// service。systemctl stop 同步等待旧 cgroup 退出，旧安装脚本持有的 flock
+	// 随进程退出释放；普通更新仍不抢占已有任务。
+	if action == "force-update" {
+		if err := stopNativeUpdateUnits(ctx); err != nil {
 			return err
 		}
 	}
@@ -201,20 +240,41 @@ func queueMacNativeUpdate(ctx context.Context, root, action, runner string, owne
 	checkOutput, checkErr := check.CombinedOutput()
 	checkCancel()
 	if checkErr == nil {
-		// 同名任务仍在排队或执行时合并请求；已退出的残留标签先清理再提交。
 		state := string(checkOutput)
-		if strings.Contains(state, "state = running") ||
+		active := strings.Contains(state, "state = running") ||
 			strings.Contains(state, "state = waiting") ||
-			strings.Contains(state, "state = spawn scheduled") {
+			strings.Contains(state, "state = spawn scheduled")
+		if active && action != "force-update" {
+			// 普通更新合并已有任务，不并发启动第二个安装器。
 			return nil
 		}
-		removeCtx, removeCancel := context.WithTimeout(ctx, 2*time.Second)
+		// 强制更新必须替换旧 launchd 任务。remove 终止旧任务进程，
+		// 等待固定标签消失后再提交，确保旧 lockf 已释放。
+		removeCtx, removeCancel := context.WithTimeout(ctx, 5*time.Second)
 		remove := exec.CommandContext(removeCtx, runner, "remove", label)
 		removeOutput, removeErr := remove.CombinedOutput()
 		removeCancel()
 		if removeErr != nil {
-			return fmt.Errorf("%w: launchd 中存在已退出的旧更新标签且无法清理：%v；输出：%s",
+			return fmt.Errorf("%w: launchd 旧更新任务无法取消：%v；输出：%s",
 				ErrNativeUpdateUnavailable, removeErr, strings.TrimSpace(string(removeOutput)))
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			waitCtx, waitCancel := context.WithTimeout(ctx, time.Second)
+			check := exec.CommandContext(waitCtx, runner, "print", domain)
+			_, waitErr := check.CombinedOutput()
+			waitCancel()
+			if waitErr != nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				return fmt.Errorf("%w: launchd 旧更新任务停止超时", ErrNativeUpdateUnavailable)
+			}
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("%w: 等待旧 launchd 更新任务停止时请求已取消", ErrNativeUpdateUnavailable)
+			case <-time.After(100 * time.Millisecond):
+			}
 		}
 	}
 	if ctx.Err() != nil {
