@@ -22,18 +22,18 @@ func (s *Service) legacyWorkdir(app string) string {
 	return filepath.Join(filepath.Dir(s.root), app, "deploy")
 }
 
-// A matching name alone never proves ownership. Verify every Compose
-// container's project, original working directory and exact Compose file.
+// 容器名称不能证明归属，必须核对项目、工作目录及固定的 Compose 文件组合。
 func (s *Service) validLegacyProject(p dockerengine.Resource, app string) bool {
 	if !legacyDeployApp(app) || p.ComposeProject != app || len(p.Containers) == 0 {
 		return false
 	}
 	work := s.legacyWorkdir(app)
 	config := filepath.Join(work, "docker-compose.yaml")
+	override := filepath.Join(filepath.Dir(work), "config", "docker-compose.easy.yaml")
 	for _, c := range p.Containers {
 		if c.Labels["com.docker.compose.project"] != app ||
 			c.Labels["com.docker.compose.project.working_dir"] != work ||
-			c.Labels["com.docker.compose.project.config_files"] != config ||
+			!validDeployComposeFiles(c.Labels["com.docker.compose.project.config_files"], config, override) ||
 			c.Labels["com.docker.compose.service"] == "" {
 			return false
 		}

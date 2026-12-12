@@ -105,7 +105,7 @@ func materializeDeploy(softwareRoot, platform string, info bundles.CandidateInfo
 			}
 			// 部署脚本用到的版本清单、版本读取器和配置读取器随包更新。
 			if name, shared := strings.CutPrefix(destination, "deploy/lib/"); shared &&
-				!slices.Contains([]string{"versions.env", "versions.sh", "app-config.sh"}, name) {
+				!slices.Contains([]string{"versions.env", "versions.sh", "app-config.sh", "docker-port-mapping.sh"}, name) {
 				continue
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -167,7 +167,7 @@ func (s *Service) startDirectDeploy(ctx context.Context, req Request, name strin
 	}
 	var values map[string]string
 	if name == "install" || (name == "update" && m.Version == 2) {
-		values, err = prepareManifestConfig(softwareRoot, s.platform, m, req.Config, true)
+		values, err = prepareManifestConfig(softwareRoot, s.platform, m, req.Config, true, portPreflightValidator(m, files, snap))
 		if err != nil {
 			return Record{}, err
 		}
@@ -177,7 +177,8 @@ func (s *Service) startDirectDeploy(ctx context.Context, req Request, name strin
 	}
 	rec := Record{Ref: req.Ref, OperationID: req.OperationID, Mode: directDeployMode, Digest: req.Digest, Action: name,
 		Result: "running", Managed: true, Services: m.Verification.Services,
-		InstallResultAvailable: name != "uninstall" && resultScriptDeclared(info, files)}
+		InstallResultAvailable: name != "uninstall" && resultScriptDeclared(info, files),
+		PortConfigAvailable:    name != "uninstall" && portConfigDeclared(m, info, files)}
 	if err := s.save(rec); err != nil {
 		return Record{}, errors.New("无法保存 Deploy 应用操作记录")
 	}

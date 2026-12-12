@@ -261,7 +261,7 @@ func (s *Service) forceUpdateLegacy(ctx context.Context, controller string, req 
 		if err := materializeDeploy(root, s.platform, info, files); err != nil {
 			return Record{}, err
 		}
-		if _, err := prepareManifestConfig(root, s.platform, m, nil, true); err != nil {
+		if _, err := prepareManifestConfig(root, s.platform, m, nil, true, portPreflightValidator(m, files, snap)); err != nil {
 			return Record{}, err
 		}
 	}
@@ -269,7 +269,8 @@ func (s *Service) forceUpdateLegacy(ctx context.Context, controller string, req 
 		return Record{}, ErrDenied
 	}
 	rec := Record{Ref: req.Ref, Mode: legacyDeployMode, Digest: req.Digest,
-		Action: "update", Result: "running", Managed: true, Services: m.Verification.Services}
+		Action: "update", Result: "running", Managed: true, Services: m.Verification.Services,
+		PortConfigAvailable: portConfigDeclared(m, info, files)}
 	if err := s.save(rec); err != nil {
 		return Record{}, errors.New("强制更新记录保存失败，尚未执行更新脚本")
 	}
