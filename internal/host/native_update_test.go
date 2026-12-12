@@ -79,7 +79,7 @@ func TestNativeUpdateQueuesDetachedSystemdJob(t *testing.T) {
 	root, runner, result, marker := nativeUpdateFixture(t)
 	systemctlLog := filepath.Join(filepath.Dir(runner), "systemctl.log")
 	systemctl := filepath.Join(filepath.Dir(runner), "systemctl")
-	systemctlBody := "#!/bin/sh\\nprintf '%s\\\\n' \\"$*\\" >> '" + systemctlLog + "'\\n"
+	systemctlBody := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + systemctlLog + "'\n"
 	if err := os.WriteFile(systemctl, []byte(systemctlBody), 0700); err != nil {
 		t.Fatal(err)
 	}
