@@ -103,9 +103,10 @@ func materializeDeploy(softwareRoot, platform string, info bundles.CandidateInfo
 			if strings.HasPrefix(destination, info.ApplicationID+"/config/") {
 				continue
 			}
-			// 部署脚本用到的版本清单、版本读取器和配置读取器随包更新。
+			// 部署脚本依赖的版本清单、版本读取器、配置读取器及镜像来源解析器随包更新；
+			// 否则 Ubuntu 上的旧 image-sources.sh 可能无法导出 Compose 所需镜像变量。
 			if name, shared := strings.CutPrefix(destination, "deploy/lib/"); shared &&
-				!slices.Contains([]string{"versions.env", "versions.sh", "app-config.sh", "docker-port-mapping.sh"}, name) {
+				!slices.Contains([]string{"versions.env", "versions.sh", "app-config.sh", "image-sources.sh", "docker-port-mapping.sh"}, name) {
 				continue
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
