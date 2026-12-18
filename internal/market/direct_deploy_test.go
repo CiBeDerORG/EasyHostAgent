@@ -37,7 +37,7 @@ func TestDeployUpdateRefreshesVersionFiles(t *testing.T) {
 		"deploy/lib/versions.env":     "DEMO_IMAGE=demo:v2",
 		"deploy/lib/versions.sh":      "# 版本读取器 v2",
 		"deploy/lib/app-config.sh":    "# 配置读取器 v2",
-		"deploy/lib/image-sources.sh": "# 镜像源 v1",
+		"deploy/lib/image-sources.sh": "# 镜像源 v2",
 		"demo/config/settings.json":   `{"user":true}`,
 	} {
 		got, err := os.ReadFile(filepath.Join(root, path))
