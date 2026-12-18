@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -586,6 +587,7 @@ func (s *Service) run(rec Record, m manifest, root, work string, values map[stri
 	defer cancel()
 	a := m.Actions[rec.Action]
 	env := scriptEnvironment(s.platform)
+	var err error
 	var cmd *exec.Cmd
 	if rec.Mode == macOSHomebrewMode {
 		cmd = exec.CommandContext(ctx, "/bin/bash", "-c", maestroInstallScript, "maestro-install", s.brewPrefix)
