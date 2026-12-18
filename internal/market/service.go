@@ -518,6 +518,49 @@ func (s *Service) Start(ctx context.Context, controller, name string, req Reques
 	return rec, nil
 }
 
+// uninstallComposeProject 通过 Compose 项目标签清理容器和网络，不解析 Compose YAML。
+ // 适用于历史 v1 compose_down 清单，确保缺失镜像变量、密钥或配置不会阻止卸载。
+func uninstallComposeProject(ctx context.Context, project string) error {
+	if !appID.MatchString(project) {
+		return errors.New("Docker Compose 项目标识无效")
+	}
+	docker, err := exec.LookPath("docker")
+	if err != nil {
+		return errors.New("Docker CLI 不可用，无法卸载 Compose 项目")
+	}
+	run := func(args ...string) ([]byte, error) {
+		commandCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(commandCtx, docker, args...)
+		cmd.Env = scriptEnvironment("")
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			return nil, errors.New(strings.TrimSpace(string(output)))
+		}
+		return output, nil
+	}
+	removeByLabel := func(kind string, removeArgs []string) error {
+		output, err := run(kind, "ls", "-aq", "--filter", "label=com.docker.compose.project="+project)
+		if err != nil {
+			return err
+		}
+		ids := strings.Fields(string(output))
+		if len(ids) == 0 {
+			return nil
+		}
+		args := append(removeArgs, ids...)
+		_, err = run(args...)
+		return err
+	}
+	if err := removeByLabel("container", []string{"container", "rm", "-f"}); err != nil {
+		return fmt.Errorf("删除项目容器失败: %w", err)
+	}
+	if err := removeByLabel("network", []string{"network", "rm"}); err != nil {
+		return fmt.Errorf("删除项目网络失败: %w", err)
+	}
+	return nil
+}
+
 func scriptEnvironment(platform string) []string {
 	home, _ := os.UserHomeDir()
 	if home == "" {
@@ -565,8 +608,22 @@ func (s *Service) run(rec Record, m manifest, root, work string, values map[stri
 			return
 		}
 		cmd = exec.CommandContext(ctx, "/bin/bash", path)
+	} else if a.Strategy == "compose_down" && rec.Action == "uninstall" {
+		// 旧版 v1 清单的 compose_down 卸载不能调用 Compose：Compose 会先插值
+		// 所有服务的镜像、密钥和端口变量，配置不完整时连容器都无法删除。
+		// 由 Docker 项目标签直接删除容器和网络，绝不删除 volumes 或宿主机数据。
+		if err := uninstallComposeProject(ctx, rec.App); err != nil {
+			rec.Result = "failed"
+			rec.Message = err.Error()
+			s.mu.Lock()
+			s.active, s.activeOperation = "", ""
+			_ = s.save(rec)
+			s.mu.Unlock()
+			return
+		}
+		cmd = nil
 	} else if a.Strategy == "compose_down" {
-		// 兼容旧 v1 清单；默认 down 保留数据卷，固定项目、目录与 Compose 文件。
+		// 兼容旧 v1 清单的非卸载动作。
 		cmd = exec.CommandContext(ctx, "docker", "compose", "-p", rec.App, "-f", filepath.Join(root, rec.App, m.Runtime.File), "down")
 		for k, v := range values {
 			env = append(env, k+"="+v)
