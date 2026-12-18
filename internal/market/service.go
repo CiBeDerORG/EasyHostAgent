@@ -356,6 +356,27 @@ func (s *Service) Start(ctx context.Context, controller, name string, req Reques
 	if old.App != "" && old.Source != req.Source {
 		return Record{}, ErrConflict
 	}
+	// Agent 的安装记录与 Docker 运行资源是两份独立状态。用户可能在主机上
+	// 手动删除容器/项目网络，但 app-records 中仍保留 Managed=true。
+	// 新安装前必须用一次完整 Docker 清单核实：项目确实不存在时，将旧记录
+	// 视为陈旧记录，允许重新安装；若扫描不完整则拒绝猜测，若项目仍存在则
+	// 保持“已安装，请更新”的保护，避免覆盖仍在运行的部署。
+	if name == "install" && old.Managed {
+		snap, scanErr := s.scan(ctx)
+		if scanErr != nil || !snap.Complete {
+			return Record{}, errors.New("无法完整核实旧安装的 Docker 项目状态，暂不能重新安装")
+		}
+		projectExists := false
+		for _, project := range snap.Resources {
+			if project.ComposeProject == req.App {
+				projectExists = true
+				break
+			}
+		}
+		if !projectExists {
+			old.Managed = false
+		}
+	}
 	if req.NativeInstaller != "" {
 		return s.startMaestro(req, old, authorized)
 	}
