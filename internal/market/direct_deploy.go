@@ -158,10 +158,11 @@ func (s *Service) startDirectDeploy(ctx context.Context, req Request, name strin
 		return Record{}, ErrConflict
 	}
 	softwareRoot := filepath.Dir(s.root)
-	if name != "uninstall" {
-		if err := materializeDeploy(softwareRoot, s.platform, info, files); err != nil {
-			return Record{}, fmt.Errorf("无法同步 Deploy 应用文件: %w", err)
-		}
+	// 卸载也必须同步受控部署脚本及共享版本读取器：Compose down 仍会解析
+	// 所有服务的 image 插值变量，不能依赖此前 install/update 进程的环境。
+	// materializeDeploy 会保护 config、data、runtime 和密钥，不会覆盖用户数据。
+	if err := materializeDeploy(softwareRoot, s.platform, info, files); err != nil {
+		return Record{}, fmt.Errorf("无法同步 Deploy 应用文件: %w", err)
 	}
 	if _, err := s.legacyScript(req.App, name); err != nil {
 		return Record{}, err
