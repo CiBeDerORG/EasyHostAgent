@@ -632,19 +632,22 @@ func (s *Service) run(rec Record, m manifest, root, work string, values map[stri
 		args := append([]string{filepath.Join(root, rec.App, a.Path)}, a.Argv...)
 		cmd = exec.CommandContext(ctx, "/bin/bash", args...)
 	}
-	cmd.Dir = work
-	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	// 脚本输出仅保留有界内存尾部；失败时提取可安全展示的实际错误。
+	// cmd == nil 表示上面的 Docker 标签清理已直接完成，无需再启动脚本或 Compose。
 	var stdout, stderr scriptErrorTail
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
 	var err error
-	if authorized() {
-		err = cmd.Run()
-	} else {
-		err = ErrDenied
+	if cmd != nil {
+		cmd.Dir = work
+		cmd.Env = env
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		// 脚本输出仅保留有界内存尾部；失败时提取可安全展示的实际错误。
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		if authorized() {
+			err = cmd.Run()
+		} else {
+			err = ErrDenied
+		}
 	}
 	rec.Result = "succeeded"
 	if err != nil {
