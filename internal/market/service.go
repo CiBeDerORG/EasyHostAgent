@@ -634,7 +634,6 @@ func (s *Service) run(rec Record, m manifest, root, work string, values map[stri
 	}
 	// cmd == nil 表示上面的 Docker 标签清理已直接完成，无需再启动脚本或 Compose。
 	var stdout, stderr scriptErrorTail
-	var err error
 	if cmd != nil {
 		cmd.Dir = work
 		cmd.Env = env
