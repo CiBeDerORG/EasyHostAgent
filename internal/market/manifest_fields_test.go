@@ -42,8 +42,8 @@ func TestApplicationConfigurationIsolationAndPolicies(t *testing.T) {
 		}
 	}
 	values, err := prepareManifestConfig(root, "linux", m, map[string]string{"APP_SECRET": "replacement"}, true)
-	if err != nil || values["APP_SECRET"] != original || values["APP_PORT"] != "8123" {
-		t.Fatalf("迁移或默认值失败：%v", err)
+	if err != nil || values["APP_SECRET"] != "replacement" || values["APP_PORT"] != "8123" {
+		t.Fatalf("本次提交的密钥未覆盖历史值或默认值处理失败：%v", err)
 	}
 	path := filepath.Join(root, m.ID, "config/.secrets")
 	before, err := os.ReadFile(path)
