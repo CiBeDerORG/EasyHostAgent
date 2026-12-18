@@ -446,6 +446,7 @@ func prepareConfigAt(root, dir, legacyDir, platform string, fields []field, inpu
 		// including an explicit empty value. Reuse a stored secret only when the
 		// request omitted that field. Updates pass no config and therefore preserve
 		// existing credentials by default.
+		preserveSecret := f.Type == "secret" && stored && v != "" && !provided
 		if !preserveSecret {
 			if provided && f.Editable != nil && !*f.Editable {
 				return nil, errors.New("配置字段只读")
