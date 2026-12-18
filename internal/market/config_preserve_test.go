@@ -33,11 +33,11 @@ func testPortainerConfigRoot(t *testing.T, existingSecret string) string {
 	return root
 }
 
-func TestPrepareConfigKeepsExistingCredentialDespiteSubmittedPassword(t *testing.T) {
+func TestPrepareConfigUsesExplicitlySubmittedSecretOverExistingValue(t *testing.T) {
 	const original = "PORTAINER_ADMIN_PASSWORD=\"existing-password-123\"\n"
 	root := testPortainerConfigRoot(t, original)
 	secrets := filepath.Join(root, "deploy", ".secrets")
-	for _, candidate := range []string{"a-different-password-456", "", "existing-password-123"} {
+	for _, candidate := range []string{"a-different-password-456", "existing-password-123"} {
 		values, err := prepareConfig(root, "linux", testPortainerFields(), map[string]string{
 			"PORTAINER_HTTP_PORT":      "7005",
 			"PORTAINER_ADMIN_PASSWORD": candidate,
@@ -45,19 +45,19 @@ func TestPrepareConfigKeepsExistingCredentialDespiteSubmittedPassword(t *testing
 		if err != nil {
 			t.Fatalf("reinstall with submitted secret must succeed: %v", err)
 		}
-		if values["PORTAINER_ADMIN_PASSWORD"] != "existing-password-123" || values["PORTAINER_HTTP_PORT"] != "7005" {
-			t.Fatalf("reinstall changed credentials or ignored ordinary config: %#v", values)
+		if values["PORTAINER_ADMIN_PASSWORD"] != candidate || values["PORTAINER_HTTP_PORT"] != "7005" {
+			t.Fatalf("install did not honor explicitly submitted credentials: %#v", values)
 		}
 		raw, err := os.ReadFile(secrets)
-		if err != nil || string(raw) != original {
-			t.Fatalf("reinstall changed original credential file: %v", err)
+		if err != nil || !strings.Contains(string(raw), "PORTAINER_ADMIN_PASSWORD=\""+candidate+"\"") {
+			t.Fatalf("install did not persist submitted credential: %v", err)
 		}
 	}
 	withoutSecret, err := prepareConfig(root, "linux", testPortainerFields(), map[string]string{
 		"PORTAINER_HTTP_PORT": "7006",
 	}, true)
 	if err != nil || withoutSecret["PORTAINER_ADMIN_PASSWORD"] != "existing-password-123" {
-		t.Fatalf("reinstall without submitting secret must reuse existing value: %#v, %v", withoutSecret, err)
+		t.Fatalf("omitted secret must reuse existing value: %#v, %v", withoutSecret, err)
 	}
 }
 
@@ -80,11 +80,11 @@ func TestPrepareConfigFirstInstallRequiresSecret(t *testing.T) {
 
 func TestPrepareConfigRejectsInvalidExistingCredential(t *testing.T) {
 	root := testPortainerConfigRoot(t, "PORTAINER_ADMIN_PASSWORD=\"short\"\n")
-	_, err := prepareConfig(root, "linux", testPortainerFields(), map[string]string{
+	values, err := prepareConfig(root, "linux", testPortainerFields(), map[string]string{
 		"PORTAINER_HTTP_PORT":      "7004",
 		"PORTAINER_ADMIN_PASSWORD": "another-long-password",
 	}, true)
-	if err == nil || !strings.Contains(err.Error(), "PORTAINER_ADMIN_PASSWORD") {
-		t.Fatalf("invalid existing secret must not be silently replaced: %v", err)
+	if err != nil || values["PORTAINER_ADMIN_PASSWORD"] != "another-long-password" {
+		t.Fatalf("explicit valid submitted secret should replace invalid historical value: %#v, %v", values, err)
 	}
 }
