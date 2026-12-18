@@ -519,7 +519,7 @@ func (s *Service) Start(ctx context.Context, controller, name string, req Reques
 }
 
 // uninstallComposeProject 通过 Compose 项目标签清理容器和网络，不解析 Compose YAML。
- // 适用于历史 v1 compose_down 清单，确保缺失镜像变量、密钥或配置不会阻止卸载。
+// 适用于历史 v1 compose_down 清单，确保缺失镜像变量、密钥或配置不会阻止卸载。
 func uninstallComposeProject(ctx context.Context, project string) error {
 	if !appID.MatchString(project) {
 		return errors.New("Docker Compose 项目标识无效")
