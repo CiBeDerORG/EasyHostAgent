@@ -442,10 +442,10 @@ func prepareConfigAt(root, dir, legacyDir, platform string, fields []field, inpu
 		if provided && ((f.CustomInput != nil && !*f.CustomInput) || (f.Editable != nil && !*f.Editable)) {
 			return nil, errors.New("配置字段不允许自定义输入")
 		}
-		// Installed credentials are authoritative. Application re-installation
-		// must never replace them, even when the UI submits a different secret.
-		// Explicit credential rotation requires a separate authenticated flow.
-		preserveSecret := f.Type == "secret" && stored && v != ""
+		// A value explicitly submitted in this install request is authoritative,
+		// including an explicit empty value. Reuse a stored secret only when the
+		// request omitted that field. Updates pass no config and therefore preserve
+		// existing credentials by default.
 		if !preserveSecret {
 			if provided && f.Editable != nil && !*f.Editable {
 				return nil, errors.New("配置字段只读")
